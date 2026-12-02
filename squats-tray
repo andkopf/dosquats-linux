@@ -297,6 +297,10 @@ class Tray:
         self.sound_item.connect("toggled", self.on_sound)
         menu.append(self.sound_item)
 
+        self.video_item = Gtk.CheckMenuItem(label="Video")
+        self.video_item.connect("toggled", self.on_video)
+        menu.append(self.video_item)
+
         menu.append(Gtk.SeparatorMenuItem())
 
         now_item = Gtk.MenuItem(label="Remind me now")
@@ -319,6 +323,11 @@ class Tray:
             self.enabled_item.set_active(self.cfg["enabled"])
             self.skip_item.set_active(self.cfg["skip_next"])
             self.sound_item.set_active(self.cfg["sound"])
+            # Only offer the toggle once a clip is set (`squats video <file>`);
+            # the banner style can't show video at all.
+            self.video_item.set_active(bool(self.cfg.get("show_video", True)))
+            self.video_item.set_sensitive(bool(self.cfg.get("video_file"))
+                                          and self.cfg.get("style") != "banner")
 
             until = squatslib.snoozed_until(self.cfg)
             if until:
@@ -398,6 +407,12 @@ class Tray:
         if self.updating:
             return
         self.cfg["sound"] = item.get_active()
+        self.save()
+
+    def on_video(self, item):
+        if self.updating:
+            return
+        self.cfg["show_video"] = item.get_active()
         self.save()
 
     def on_interval(self, item, mins):

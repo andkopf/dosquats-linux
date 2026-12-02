@@ -39,10 +39,26 @@ squats reps <count>       how many reps to ask for
 squats exercise <name>    e.g. pushups, stretches
 squats style overlay|banner
 squats sound on|off
+squats video <file>       loop a clip on the overlay (muted, like a GIF)
+squats video on|off       show the clip or not (the file is kept)
 ```
 
 Config lives in `~/.config/dosquats/config.json`; every key is editable there too,
 including `overlay_timeout`, `sound_file`, `skip_when_locked`, and `tray_icon`.
+
+## Video
+
+`squats video ~/clip.mp4` puts a clip above the headline on every overlay. It
+plays muted and loops until the overlay closes, so a few seconds of video
+behaves like a GIF. Playback goes through GTK's GStreamer backend, so any
+format the installed plugins decode works (H.264 needs
+`gstreamer1-plugin-openh264` or `gstreamer1-plugin-libav`). If the file is
+missing or can't be decoded, the overlay falls back to the emoji. The banner
+style has no room for video and ignores it.
+
+`squats video off` (or unticking **Video** in the panel menu) hides the clip
+without forgetting it; `squats video on` brings it back. In the config these
+are `show_video` and `video_file`.
 
 ## Offset
 

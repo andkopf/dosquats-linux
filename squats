@@ -37,6 +37,8 @@ DEFAULTS = {
     "snooze_options": [10, 35],  # offered on the reminder itself
     "snooze_until": 0,           # unix time; reminders stay quiet until then
     "tray_icon": "dosquats-symbolic",
+    "show_video": True,          # play video_file on the overlay (if one is set)
+    "video_file": "",            # looped, muted clip; "" shows the emoji
 }
 
 TRAY = "dosquats-tray"
@@ -198,6 +200,40 @@ def show_banner(cfg):
 
 
 GRACE_US = 1_500_000   # overlay ignores keys and clicks for its first 1.5 s
+VIDEO_PX = 360         # edge of the square the video is fitted into
+
+
+def overlay_video(cfg, Gtk):
+    """A muted, endlessly looping clip for the overlay, or None.
+
+    Gtk.MediaFile plays through GStreamer, so it decodes whatever the
+    installed plugins can; looping makes a short clip behave like a GIF.
+    """
+    if not cfg.get("show_video", True):
+        return None
+    path = Path(os.path.expanduser(cfg.get("video_file") or ""))
+    if not cfg.get("video_file") or not path.is_file():
+        if cfg.get("video_file"):
+            warn(f"video not found at {path} — showing the emoji")
+        return None
+    media = Gtk.MediaFile.new_for_filename(str(path))
+    media.set_muted(True)
+    # Loop by hand: with set_loop(True), GTK 4.22's GStreamer backend freezes
+    # on the last frame instead of starting over.
+    def restart(m, _pspec):
+        if m.get_ended():
+            m.seek(0)
+            m.play()
+    media.connect("notify::ended", restart)
+    picture = Gtk.Picture.new_for_paintable(media)
+    picture.set_content_fit(Gtk.ContentFit.CONTAIN)
+    picture.set_size_request(VIDEO_PX, VIDEO_PX)
+    picture.set_halign(Gtk.Align.CENTER)
+    picture.set_can_target(False)      # clicks pass through and dismiss
+    picture.set_overflow(Gtk.Overflow.HIDDEN)
+    picture.add_css_class("clip")
+    media.play()
+    return picture
 
 
 def show_overlay(cfg):
@@ -213,6 +249,7 @@ def show_overlay(cfg):
     window.dosquats { background-color: #101014; }
     .headline { font-size: 96px; font-weight: 800; color: #f5f5f7; }
     .emoji    { font-size: 140px; }
+    picture.clip { border-radius: 24px; }
     .hint     { font-size: 20px; color: #8e8e93; }
     progressbar.countdown trough { min-height: 6px; background: #2c2c30; }
     progressbar.countdown progress { min-height: 6px; background: #ff9f0a; }
@@ -254,6 +291,7 @@ def show_overlay(cfg):
 
         emoji = Gtk.Label(label="🏋️")
         emoji.add_css_class("emoji")
+        top = overlay_video(cfg, Gtk) or emoji
         headline = Gtk.Label(label=message(cfg))
         headline.add_css_class("headline")
 
@@ -263,8 +301,30 @@ def show_overlay(cfg):
         bar.set_size_request(420, -1)
         bar.set_halign(Gtk.Align.CENTER)
 
-        for w in (emoji, headline, bar):
+        for w in (top, headline, bar):
             box.append(w)
+
+        if top is not emoji:
+            media = top.get_paintable()
+
+            # Tear the pipeline down while the display is still alive. Left
+            # to process exit, the NVIDIA EGL driver segfaults unmapping the
+            # GL context GStreamer was still holding.
+            def release(*_a):
+                media.pause()
+                top.set_paintable(None)
+                media.clear()
+                return False                  # let the close go ahead
+            win.connect("close-request", release)
+
+            # A file GStreamer can't decode shows as a blank square; fall back
+            # to the emoji rather than leave a hole above the headline.
+            def on_error(media, _pspec):
+                if media.get_error() and top.get_parent() is box:
+                    warn(f"video failed: {media.get_error().message}")
+                    box.insert_child_after(emoji, top)
+                    box.remove(top)
+            top.get_paintable().connect("notify::error", on_error)
 
         def snooze(minutes):
             if not armed():
@@ -659,13 +719,36 @@ def cmd_sound(cfg, args):
     print(f"sound {'on' if cfg['sound'] else 'off'}")
 
 
+def cmd_video(cfg, args):
+    if not args:
+        die("usage: squats video on|off|<file>")
+    if args[0] in ("on", "off"):
+        cfg["show_video"] = args[0] == "on"
+        save_config(cfg)
+        if not cfg["show_video"]:
+            print("video off — the overlay shows the emoji")
+        elif cfg.get("video_file"):
+            print(f"video on — {cfg['video_file']}")
+        else:
+            print("video on, but no clip set yet: `squats video <file>`")
+        return
+    path = Path(os.path.expanduser(args[0])).resolve()
+    if not path.is_file():
+        die(f"no such file: {path}")
+    cfg["video_file"] = str(path)
+    cfg["show_video"] = True
+    save_config(cfg)
+    print(f"overlay video set to {path} (loops muted; `squats test` to see it)")
+
+
 def cmd_status(cfg, _args):
     state = "enabled" if cfg["enabled"] else "disabled"
     offset = get_offset(cfg)
     shift = f" offset {offset:+d} min," if offset else ""
     print(f"DoSquats: {state} — {message(cfg)} every "
           f"{cfg['interval_minutes']} min,{shift} style: {cfg['style']}, "
-          f"sound: {'on' if cfg['sound'] else 'off'}")
+          f"sound: {'on' if cfg['sound'] else 'off'}, "
+          f"video: {'on' if cfg.get('show_video', True) and cfg.get('video_file') else 'off'}")
     print("fires at " + ", ".join(
         f":{m:02d}" for m in fire_minutes(cfg["interval_minutes"], offset)))
     if cfg["skip_next"]:
@@ -696,7 +779,7 @@ COMMANDS = {
     "snooze": cmd_snooze, "snooze-fire": cmd_snooze_fire,
     "every": cmd_every, "offset": cmd_offset,
     "reps": cmd_reps, "exercise": cmd_exercise,
-    "style": cmd_style, "sound": cmd_sound,
+    "style": cmd_style, "sound": cmd_sound, "video": cmd_video,
     "status": cmd_status, "test": cmd_test, "remind": cmd_remind,
 }
 
@@ -722,6 +805,8 @@ squats — clock-aligned exercise reminders for GNOME/Fedora
   squats exercise <name>    e.g. pushups, stretches
   squats style overlay|banner
   squats sound on|off
+  squats video <file>       loop a clip on the overlay (muted, like a GIF)
+  squats video on|off       show the clip or not (the file is kept)
 """
 
 
