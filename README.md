@@ -41,6 +41,7 @@ squats style overlay|banner
 squats sound on|off
 squats video <file>       loop a clip on the overlay (muted, like a GIF)
 squats video on|off       show the clip or not (the file is kept)
+squats video default      back to the bundled squats clip
 ```
 
 Config lives in `~/.config/dosquats/config.json`; every key is editable there too,
@@ -48,7 +49,9 @@ including `overlay_timeout`, `sound_file`, `skip_when_locked`, and `tray_icon`.
 
 ## Video
 
-`squats video ~/clip.mp4` puts a clip above the headline on every overlay. It
+Every overlay loops a short squats clip above the headline, bundled as
+`media/do-squats.mp4`, so it works right after a clone. `squats video ~/clip.mp4`
+swaps in your own, and `squats video default` goes back. The clip
 plays muted and loops until the overlay closes, so a few seconds of video
 behaves like a GIF. Playback goes through GTK's GStreamer backend, so any
 format the installed plugins decode works (H.264 needs
@@ -58,7 +61,7 @@ style has no room for video and ignores it.
 
 `squats video off` (or unticking **Video** in the panel menu) hides the clip
 without forgetting it; `squats video on` brings it back. In the config these
-are `show_video` and `video_file`.
+are `show_video` and `video_file` (empty means the bundled clip).
 
 ## Offset
 

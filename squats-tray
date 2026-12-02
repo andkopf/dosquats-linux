@@ -323,11 +323,9 @@ class Tray:
             self.enabled_item.set_active(self.cfg["enabled"])
             self.skip_item.set_active(self.cfg["skip_next"])
             self.sound_item.set_active(self.cfg["sound"])
-            # Only offer the toggle once a clip is set (`squats video <file>`);
-            # the banner style can't show video at all.
+            # The banner style can't show video at all.
             self.video_item.set_active(bool(self.cfg.get("show_video", True)))
-            self.video_item.set_sensitive(bool(self.cfg.get("video_file"))
-                                          and self.cfg.get("style") != "banner")
+            self.video_item.set_sensitive(self.cfg.get("style") != "banner")
 
             until = squatslib.snoozed_until(self.cfg)
             if until:

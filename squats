@@ -38,7 +38,7 @@ DEFAULTS = {
     "snooze_until": 0,           # unix time; reminders stay quiet until then
     "tray_icon": "dosquats-symbolic",
     "show_video": True,          # play video_file on the overlay (if one is set)
-    "video_file": "",            # looped, muted clip; "" shows the emoji
+    "video_file": "",            # looped, muted clip; "" uses the bundled one
 }
 
 TRAY = "dosquats-tray"
@@ -201,6 +201,19 @@ def show_banner(cfg):
 
 GRACE_US = 1_500_000   # overlay ignores keys and clicks for its first 1.5 s
 VIDEO_PX = 360         # edge of the square the video is fitted into
+BUNDLED_VIDEO = SELF.parent / "media" / "do-squats.mp4"
+
+
+def video_path(cfg):
+    """The clip the overlay should loop, or None if video is off or missing."""
+    if not cfg.get("show_video", True):
+        return None
+    chosen = cfg.get("video_file") or ""
+    path = Path(os.path.expanduser(chosen)) if chosen else BUNDLED_VIDEO
+    if path.is_file():
+        return path
+    warn(f"video not found at {path} — showing the emoji")
+    return None
 
 
 def overlay_video(cfg, Gtk):
@@ -209,12 +222,8 @@ def overlay_video(cfg, Gtk):
     Gtk.MediaFile plays through GStreamer, so it decodes whatever the
     installed plugins can; looping makes a short clip behave like a GIF.
     """
-    if not cfg.get("show_video", True):
-        return None
-    path = Path(os.path.expanduser(cfg.get("video_file") or ""))
-    if not cfg.get("video_file") or not path.is_file():
-        if cfg.get("video_file"):
-            warn(f"video not found at {path} — showing the emoji")
+    path = video_path(cfg)
+    if path is None:
         return None
     media = Gtk.MediaFile.new_for_filename(str(path))
     media.set_muted(True)
@@ -721,16 +730,20 @@ def cmd_sound(cfg, args):
 
 def cmd_video(cfg, args):
     if not args:
-        die("usage: squats video on|off|<file>")
+        die("usage: squats video on|off|default|<file>")
     if args[0] in ("on", "off"):
         cfg["show_video"] = args[0] == "on"
         save_config(cfg)
         if not cfg["show_video"]:
             print("video off — the overlay shows the emoji")
-        elif cfg.get("video_file"):
-            print(f"video on — {cfg['video_file']}")
         else:
-            print("video on, but no clip set yet: `squats video <file>`")
+            print(f"video on — {video_path(cfg)}")
+        return
+    if args[0] == "default":
+        cfg["video_file"] = ""
+        cfg["show_video"] = True
+        save_config(cfg)
+        print(f"video back to the bundled clip ({BUNDLED_VIDEO})")
         return
     path = Path(os.path.expanduser(args[0])).resolve()
     if not path.is_file():
@@ -748,7 +761,7 @@ def cmd_status(cfg, _args):
     print(f"DoSquats: {state} — {message(cfg)} every "
           f"{cfg['interval_minutes']} min,{shift} style: {cfg['style']}, "
           f"sound: {'on' if cfg['sound'] else 'off'}, "
-          f"video: {'on' if cfg.get('show_video', True) and cfg.get('video_file') else 'off'}")
+          f"video: {'on' if cfg.get('show_video', True) else 'off'}")
     print("fires at " + ", ".join(
         f":{m:02d}" for m in fire_minutes(cfg["interval_minutes"], offset)))
     if cfg["skip_next"]:
@@ -807,6 +820,7 @@ squats — clock-aligned exercise reminders for GNOME/Fedora
   squats sound on|off
   squats video <file>       loop a clip on the overlay (muted, like a GIF)
   squats video on|off       show the clip or not (the file is kept)
+  squats video default      back to the bundled squats clip
 """
 
 
